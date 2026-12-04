@@ -89,7 +89,7 @@ class OrdersPage(ctk.CTkFrame):
 
         cols = (
             "number", "name", "folder", "description",
-            "format", "binding", "status", "created",
+            "format", "binding", "status", "pitstop", "created",
         )
         self.tree = ttk.Treeview(
             table_frame, columns=cols, show="headings",
@@ -106,6 +106,7 @@ class OrdersPage(ctk.CTkFrame):
             "format":      ("Формат",         100, "center"),
             "binding":     ("Скрепление",     130, "center"),
             "status":      ("Мониторинг",     130, "center"),
+            "pitstop":     ("PitStop",         80,  "center"),
             "created":     ("Создан",         150, "center"),
         }
         for col, (label, width, anchor) in headers.items():
@@ -148,6 +149,7 @@ class OrdersPage(ctk.CTkFrame):
                       if query in str(o.number)
                       or query in (o.name or "").lower()]
 
+        pitstop_statuses = {o.id: self._pitstop_status(o) for o in orders}
         rev = not self._sort_asc
         if self._sort_col == "number":
             orders.sort(key=lambda o: o.number, reverse=rev)
@@ -165,6 +167,8 @@ class OrdersPage(ctk.CTkFrame):
             orders.sort(key=lambda o: o.created or datetime.min, reverse=rev)
         elif self._sort_col == "status":
             orders.sort(key=lambda o: o.monitoring, reverse=rev)
+        elif self._sort_col == "pitstop":
+            orders.sort(key=lambda o: pitstop_statuses[o.id], reverse=rev)
 
         self.tree.delete(*self.tree.get_children())
         for i, o in enumerate(orders):
@@ -186,6 +190,7 @@ class OrdersPage(ctk.CTkFrame):
                     fmt,
                     binding_code_to_label(o.binding) or "—",
                     "⬤  ВКЛ" if o.monitoring else "○  ВЫКЛ",
+                    pitstop_statuses[o.id],
                     created,
                 ),
                 tags=tag,
@@ -203,6 +208,26 @@ class OrdersPage(ctk.CTkFrame):
             return "—"
         folder_name = os.path.basename(folder_path)
         return f"{folder_name}\\" if folder_name else "—"
+
+    @staticmethod
+    def _pitstop_status(order: Order) -> str:
+        """Returns the indicator for the newest PitStop preflight report."""
+        folder_path = (order.folder_path or "").rstrip("\\/")
+        if not folder_path:
+            return ""
+
+        from services.pitstop_parser import list_pitstop_reports_for_order
+
+        reports = list_pitstop_reports_for_order(os.path.basename(folder_path))
+        if not reports:
+            return ""
+
+        latest = reports[0]
+        if latest["errors"]:
+            return "🔴"
+        if latest["warnings"]:
+            return "⚠️"
+        return "✅"
 
     def _on_click(self, event):
         """
