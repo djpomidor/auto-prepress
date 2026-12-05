@@ -19,46 +19,8 @@ class OrdersPage(ctk.CTkFrame):
         self._sort_asc = False
         self._search_var = tk.StringVar()
         self._search_var.trace_add("write", lambda *_: self._reload())
-        self._syncing_tree_scroll = False
-        self._pitstop_icons = self._create_pitstop_icons()
         self._build()
         self._reload()
-
-    def _create_pitstop_icons(self):
-        from PIL import Image, ImageDraw, ImageTk
-
-        width, height = 80, 20
-        x_offset = (width - height) // 2
-        images = {}
-
-        red = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        ImageDraw.Draw(red).ellipse(
-            (x_offset + 2, 2, x_offset + 18, 18), fill="#e53935"
-        )
-        images["🔴"] = ImageTk.PhotoImage(red, master=self)
-
-        warning = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(warning)
-        draw.polygon(
-            (
-                (x_offset + 10, 1),
-                (x_offset + 19, 18),
-                (x_offset + 1, 18),
-            ),
-            fill="#ffc107",
-            outline="#b7791f",
-        )
-        draw.line((x_offset + 10, 6, x_offset + 10, 12), fill="#4a3900", width=2)
-        draw.ellipse((x_offset + 9, 14, x_offset + 11, 16), fill="#4a3900")
-        images["⚠️"] = ImageTk.PhotoImage(warning, master=self)
-
-        green = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(green)
-        draw.ellipse((x_offset + 2, 2, x_offset + 18, 18), fill="#43a047")
-        draw.line((x_offset + 6, 10, x_offset + 9, 13), fill="white", width=2)
-        draw.line((x_offset + 9, 13, x_offset + 15, 7), fill="white", width=2)
-        images["✅"] = ImageTk.PhotoImage(green, master=self)
-        return images
 
     def _build(self):
         # Верхняя панель
@@ -109,12 +71,6 @@ class OrdersPage(ctk.CTkFrame):
             font=("JetBrains Mono", 12),
             borderwidth=0,
         )
-        style.layout("Orders.Treeview", [
-            ("Treeview.padding", {
-                "sticky": "nswe",
-                "children": [("Treeview.treearea", {"sticky": "nswe"})],
-            })
-        ])
         style.configure(
             "Orders.Treeview.Heading",
             background=hdr_bg, foreground=fg,
@@ -128,18 +84,19 @@ class OrdersPage(ctk.CTkFrame):
         style.map("Orders.Treeview.Heading",
                   background=[("active", sel_bg)])
 
-        self.vsb = ttk.Scrollbar(table_frame, orient="vertical")
-        self.vsb.pack(side="right", fill="y")
+        vsb = ttk.Scrollbar(table_frame, orient="vertical")
+        vsb.pack(side="right", fill="y")
 
-        left_cols = (
+        cols = (
             "number", "name", "folder", "description",
-            "format", "binding", "status",
+            "format", "binding", "status", "pitstop", "created",
         )
         self.tree = ttk.Treeview(
-            table_frame, columns=left_cols, show="headings",
+            table_frame, columns=cols, show="headings",
             style="Orders.Treeview",
-            selectmode="browse",
+            yscrollcommand=vsb.set, selectmode="browse",
         )
+        vsb.configure(command=self.tree.yview)
 
         headers = {
             "number":      ("№",              70,  "center"),
@@ -149,6 +106,8 @@ class OrdersPage(ctk.CTkFrame):
             "format":      ("Формат",         100, "center"),
             "binding":     ("Скрепление",     130, "center"),
             "status":      ("Мониторинг",     130, "center"),
+            "pitstop":     ("PitStop",         80,  "center"),
+            "created":     ("Создан",         150, "center"),
         }
         for col, (label, width, anchor) in headers.items():
             self.tree.heading(col, text=label,
@@ -163,49 +122,9 @@ class OrdersPage(ctk.CTkFrame):
         self.tree.tag_configure("even", background=even)
         self.tree.tag_configure("odd",  background=odd)
 
-        self.pitstop_tree = ttk.Treeview(
-            table_frame, columns=("created",), show="tree headings",
-            style="Orders.Treeview", selectmode="browse",
-        )
-        self.pitstop_tree.heading(
-            "#0", text="PitStop", command=lambda: self._sort_by("pitstop")
-        )
-        self.pitstop_tree.column(
-            "#0", width=80, minwidth=80, stretch=False, anchor="center"
-        )
-        self.pitstop_tree.heading(
-            "created", text="Создан", command=lambda: self._sort_by("created")
-        )
-        self.pitstop_tree.column(
-            "created", width=150, minwidth=150, stretch=False, anchor="center"
-        )
-        self.pitstop_tree.tag_configure("monitoring", foreground=danger)
-        self.pitstop_tree.tag_configure("even", background=even)
-        self.pitstop_tree.tag_configure("odd",  background=odd)
-
-        self.pitstop_tree.pack(side="right", fill="y")
-        self.tree.pack(side="left", fill="both", expand=True)
-        self.tree.configure(
-            yscrollcommand=lambda first, last: self._sync_tree_scroll(
-                self.tree, first, last
-            )
-        )
-        self.pitstop_tree.configure(
-            yscrollcommand=lambda first, last: self._sync_tree_scroll(
-                self.pitstop_tree, first, last
-            )
-        )
-        self.vsb.configure(command=self._scroll_trees)
+        self.tree.pack(fill="both", expand=True)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Return>",   self._on_double_click)
-        self.pitstop_tree.bind("<Double-1>", self._on_double_click)
-        self.pitstop_tree.bind("<Return>", self._on_double_click)
-        self.tree.bind("<<TreeviewSelect>>", lambda e: self._sync_selection(self.tree), add="+")
-        self.pitstop_tree.bind(
-            "<<TreeviewSelect>>",
-            lambda e: self._sync_selection(self.pitstop_tree),
-            add="+",
-        )
         # Отдельная обработка клика по колонке "Мониторинг" — работает
         # как кнопка-переключатель, не открывая сам заказ.
         self.tree.bind("<Button-1>", self._on_click, add="+")
@@ -252,7 +171,6 @@ class OrdersPage(ctk.CTkFrame):
             orders.sort(key=lambda o: pitstop_statuses[o.id], reverse=rev)
 
         self.tree.delete(*self.tree.get_children())
-        self.pitstop_tree.delete(*self.pitstop_tree.get_children())
         for i, o in enumerate(orders):
             if o.monitoring:
                 tag = ("monitoring",)
@@ -272,44 +190,15 @@ class OrdersPage(ctk.CTkFrame):
                     fmt,
                     binding_code_to_label(o.binding) or "—",
                     "⬤  ВКЛ" if o.monitoring else "○  ВЫКЛ",
+                    pitstop_statuses[o.id],
+                    created,
                 ),
-                tags=tag,
-            )
-            self.pitstop_tree.insert(
-                "", "end", iid=str(o.id),
-                text="",
-                image=self._pitstop_icons.get(pitstop_statuses[o.id]) or "",
-                values=(created,),
                 tags=tag,
             )
 
         n = len(orders)
         self._count_lbl.configure(text=f"{n} заказов")
         self._status_bar.configure(text=f"  Загружено: {n}")
-
-    def _sync_tree_scroll(self, source, first, last):
-        self.vsb.set(first, last)
-        if self._syncing_tree_scroll:
-            return
-        self._syncing_tree_scroll = True
-        target = self.pitstop_tree if source is self.tree else self.tree
-        target.yview_moveto(first)
-        self._syncing_tree_scroll = False
-
-    def _scroll_trees(self, *args):
-        self.tree.yview(*args)
-        self.pitstop_tree.yview(*args)
-
-    def _sync_selection(self, source):
-        target = self.pitstop_tree if source is self.tree else self.tree
-        selection = source.selection()
-        if target.selection() != selection:
-            if selection:
-                target.selection_set(selection)
-            else:
-                target.selection_remove(target.selection())
-            if selection:
-                target.focus(selection[0])
 
     @staticmethod
     def _folder_display(order: Order) -> str:
@@ -405,10 +294,7 @@ class OrdersPage(ctk.CTkFrame):
         self._reload()
 
     def _on_double_click(self, event=None):
-        source = event.widget if event and event.widget in (
-            self.tree, self.pitstop_tree
-        ) else self.tree
-        sel = source.selection()
+        sel = self.tree.selection()
         if not sel:
             return
         row_id = int(sel[0])
